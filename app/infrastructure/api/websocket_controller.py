@@ -1,3 +1,4 @@
+import json
 import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -66,9 +67,19 @@ def build_websocket_router(
             """
             Callback invoked by the STT adapter for every transcript event.
 
-            Delegates to the orchestrator; sends the response text to the
-            client only when the orchestrator decides a reply is needed.
+            Always forwards the transcript to the client (for live display),
+            then delegates to the orchestrator; sends the agent response when
+            the orchestrator decides a reply is needed.
             """
+            # Forward every transcript to the frontend (interim + final)
+            await websocket.send_text(
+                json.dumps({
+                    "type": "transcript",
+                    "text": transcription.text,
+                    "is_final": transcription.is_final,
+                })
+            )
+
             # Let the orchestrator classify and optionally generate a response
             response = await orchestrator.process_transcription(
                 session_id, transcription
@@ -81,8 +92,9 @@ def build_websocket_router(
                         "text_length": len(response.text),
                     },
                 )
-                # Deliver the agent's text response over the WebSocket
-                await websocket.send_text(response.text)
+                await websocket.send_text(
+                    json.dumps({"type": "response", "text": response.text})
+                )
 
         # Open the Deepgram connection before entering the audio receive loop
         await stt_adapter.start_session(on_transcript)

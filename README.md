@@ -78,6 +78,7 @@ RELOAD=true python main.py
 | Método | Ruta | Descripción |
 |---|---|---|
 | `GET` | `/health` | Health check — devuelve `{"status": "ok"}` |
+| `GET` | `/` | Interfaz web (frontend) |
 | `GET` | `/docs` | Swagger UI (solo endpoints HTTP) |
 
 ### WebSocket
@@ -88,7 +89,19 @@ ws://localhost:8000/ws/{session_id}
 
 `session_id` es cualquier string que identifique la sesión (p. ej. un UUID).
 
-El cliente **envía** bytes de audio crudo (PCM linear16, 16 kHz, mono) y **recibe** mensajes de texto con la respuesta del agente cuando la intención lo requiere.
+El cliente **envía** bytes de audio crudo (PCM linear16, 16 kHz, mono) y **recibe** mensajes JSON:
+
+| Campo `type` | Descripción |
+|---|---|
+| `transcript` | Transcripción del usuario. `is_final: true` indica enunciado completo. |
+| `response` | Respuesta de texto del agente. |
+
+Ejemplo de mensaje recibido:
+
+```json
+{"type": "transcript", "text": "¿Cuál es la capital de Francia?", "is_final": true}
+{"type": "response",   "text": "La capital de Francia es París."}
+```
 
 #### Ejemplo mínimo con Python
 
@@ -125,6 +138,32 @@ El agente **solo responde** cuando detecta que el usuario hace una pregunta o pr
 
 - Responde en **español** si detecta español.
 - Responde en **inglés** si detecta inglés.
+
+---
+
+## Frontend
+
+El backend incluye una interfaz web mínima accesible en `http://localhost:8000/` una vez arrancado el servidor.
+
+```
+app/infrastructure/api/front/
+├── index.html   # UI — layout, estilos CSS
+└── client.js    # Lógica: captura de micro, WebSocket, renderizado de mensajes
+```
+
+**Flujo de uso:**
+1. Abre `http://localhost:8000/` en el navegador.
+2. Pulsa **Iniciar** — el navegador pide permiso de micrófono y abre la sesión WebSocket.
+3. Habla con normalidad — la tira inferior muestra la transcripción en tiempo real.
+4. Cuando el agente detecta una pregunta o problema, responde con un bocadillo morado.
+5. Pulsa **Parar** para cerrar la sesión.
+
+**Detalles técnicos del cliente:**
+- Captura audio con `getUserMedia` y lo procesa con `ScriptProcessorNode`.
+- Downsamplea al vuelo desde la frecuencia nativa del hardware a 16 kHz.
+- Convierte a PCM linear16 (Int16) y envía los chunks por WebSocket.
+- Interpreta mensajes JSON del servidor (`type: "transcript"` / `type: "response"`).
+- No depende de ninguna librería externa — HTML, CSS y JS vanilla puros.
 
 ---
 

@@ -1,7 +1,9 @@
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.application.services.conversation_orchestrator import ConversationOrchestrator
 from app.application.use_cases.generate_response_use_case import GenerateResponseUseCase
@@ -94,6 +96,12 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["ops"], summary="Health check")
     async def health() -> JSONResponse:
         return JSONResponse({"status": "ok"})
+
+    # Mount the static frontend AFTER all API routes so it does not shadow them.
+    # html=True makes FastAPI serve index.html for unknown paths (SPA behaviour).
+    _front_dir = Path(__file__).parent / "front"
+    if _front_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(_front_dir), html=True), name="front")
 
     logger.info("Application ready")
     return app
