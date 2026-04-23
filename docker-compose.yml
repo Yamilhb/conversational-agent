@@ -1,0 +1,30 @@
+services:
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Build the 'runtime' stage (skip the 'deps' stage from the final image)
+      target: runtime
+
+    image: conversational-agent:local
+
+    # Map the container port to the host so the local client can connect.
+    # The left side is the host port; change it if 8000 is already in use.
+    ports:
+      - "8000:8000"
+
+    # Load secrets and runtime config from a .env file on the host.
+    # Create this file from .env.example before running `docker compose up`.
+    env_file:
+      - .env
+
+    # Restart the container automatically unless explicitly stopped.
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

@@ -1,0 +1,11 @@
+# Development override — loaded automatically by `docker compose up`.
+# Mounts source code and prompts as volumes so changes are reflected
+# immediately without rebuilding the image.
+# Enables uvicorn hot-reload via the RELOAD env var.
+services:
+  agent:
+    volumes:
+      - ./app:/srv/app/app
+      - ./prompts:/srv/app/prompts
+    environment:
+      RELOAD: "true"

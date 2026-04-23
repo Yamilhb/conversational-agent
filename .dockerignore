@@ -1,0 +1,29 @@
+# Version control
+.git
+.gitignore
+
+# Secrets — never bake real credentials into the image
+.env
+
+# Python byte-code and caches
+__pycache__/
+*.py[cod]
+*.pyo
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Tests — not needed in the runtime image
+tests/
+
+# Local development tooling
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.DS_Store
