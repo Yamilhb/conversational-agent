@@ -28,8 +28,8 @@ def configure_logging(level: str = "INFO") -> None:
 
     # Suppress noisy third-party loggers that would otherwise flood the output
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
-    logging.getLogger("deepgram").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # deepgram logger left at default level so SDK errors are visible
 
 
 def get_logger(name: str) -> logging.Logger:

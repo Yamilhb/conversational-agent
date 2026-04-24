@@ -18,6 +18,22 @@ _FINAL_EVENTS = frozenset({"EndOfTurn"})
 _INTERIM_EVENTS = frozenset({"Update", "StartOfTurn", "EagerEndOfTurn", "TurnResumed"})
 
 
+def _is_turn_info_message(message: Any) -> bool:
+    """
+    Deepgram v6 may surface TurnInfo payloads under a runtime class that does
+    not match ListenV2TurnInfo exactly, while still exposing `type='TurnInfo'`
+    and the expected transcript/event fields.
+    """
+    if isinstance(message, ListenV2TurnInfo):
+        return True
+
+    return (
+        getattr(message, "type", None) == "TurnInfo"
+        and hasattr(message, "transcript")
+        and hasattr(message, "event")
+    )
+
+
 def _map_language(raw: Optional[str]) -> Language:
     """
     Normalise a Deepgram language tag to the domain Language enum.
@@ -38,6 +54,48 @@ def _map_language(raw: Optional[str]) -> Language:
     if raw.startswith("es"):
         return Language.SPANISH
     return Language.UNKNOWN
+
+
+def _extract_language(message: Any) -> Language:
+    """
+    Deepgram may expose the detected language either as `language` or as the
+    first entry in `languages` depending on the runtime payload type.
+    """
+    raw_lang = getattr(message, "language", None)
+    if raw_lang:
+        return _map_language(raw_lang)
+
+    languages = getattr(message, "languages", None)
+    if languages:
+        first_language = languages[0]
+        if isinstance(first_language, str):
+            return _map_language(first_language)
+
+    return Language.UNKNOWN
+
+
+def _extract_confidence(words: Any) -> float:
+    """
+    Deepgram word items may arrive either as SDK objects with `.confidence`
+    or as plain dictionaries with a `confidence` key.
+    """
+    if not words:
+        return 0.0
+
+    confidences: list[float] = []
+    for word in words:
+        if isinstance(word, dict):
+            confidence = word.get("confidence")
+        else:
+            confidence = getattr(word, "confidence", None)
+
+        if isinstance(confidence, (int, float)):
+            confidences.append(float(confidence))
+
+    if not confidences:
+        return 0.0
+
+    return sum(confidences) / len(confidences)
 
 
 class DeepgramSTTAdapter(STTPort):
@@ -97,7 +155,8 @@ class DeepgramSTTAdapter(STTPort):
         self._socket = await self._cm.__aenter__()
 
         async def _on_message(message: Any) -> None:
-            if isinstance(message, ListenV2TurnInfo):
+            logger.info("Deepgram _on_message fired: type=%s | %s", type(message).__name__, message)
+            if _is_turn_info_message(message):
                 text = message.transcript.strip()
                 if not text:
                     return
@@ -108,13 +167,8 @@ class DeepgramSTTAdapter(STTPort):
 
                 is_final = event in _FINAL_EVENTS
 
-                # language may be present as an undocumented extra field on Flux
-                raw_lang: Optional[str] = getattr(message, "language", None)
-                language = _map_language(raw_lang)
-
-                confidence = 0.0
-                if message.words:
-                    confidence = sum(w.confidence for w in message.words) / len(message.words)
+                language = _extract_language(message)
+                confidence = _extract_confidence(message.words)
 
                 dto = TranscriptionDTO(
                     text=text,
@@ -122,7 +176,7 @@ class DeepgramSTTAdapter(STTPort):
                     is_final=is_final,
                     confidence=confidence,
                 )
-                logger.debug(
+                logger.info(
                     "Transcript received",
                     extra={"text": text, "event": event, "is_final": is_final},
                 )
@@ -131,7 +185,20 @@ class DeepgramSTTAdapter(STTPort):
             elif isinstance(message, ListenV2FatalError):
                 logger.error("Deepgram fatal error: %s", message)
 
+        async def _on_close(message: Any) -> None:
+            logger.warning("Deepgram connection CLOSED: %s", message)
+
+        async def _on_error(message: Any) -> None:
+            logger.error("Deepgram ERROR event: %s", message)
+
+        async def _on_unhandled(message: Any) -> None:
+            logger.warning("Deepgram unhandled event: type=%s content=%s", type(message).__name__, message)
+
         self._socket.on(EventType.MESSAGE, _on_message)
+        self._socket.on(EventType.CLOSE, _on_close)
+        self._socket.on(EventType.ERROR, _on_error)
+        if hasattr(EventType, "UNHANDLED"):
+            self._socket.on(EventType.UNHANDLED, _on_unhandled)
 
         # Drive the receive loop in a background task; it exits when the
         # connection closes or an error occurs.
@@ -149,6 +216,7 @@ class DeepgramSTTAdapter(STTPort):
             logger.warning("send_audio called before start_session — chunk dropped")
             return
         await self._socket.send_media(audio_chunk)
+        logger.info("Audio chunk sent to Deepgram: %d bytes", len(audio_chunk))
 
     async def end_session(self) -> None:
         """

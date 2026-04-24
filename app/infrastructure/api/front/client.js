@@ -23,6 +23,8 @@ const statusText = document.getElementById("statusText");
 const sessionTag = document.getElementById("sessionTag");
 const liveStrip  = document.getElementById("liveStrip");
 const liveText   = document.getElementById("liveText");
+const vuWrap     = document.getElementById("vuWrap");
+const vuBar      = document.getElementById("vuBar");
 
 /* ─── Status ─────────────────────────────────────────────────────────────────── */
 function setStatus(cls, label) {
@@ -111,6 +113,14 @@ async function startAudio() {
   procNode.onaudioprocess = (e) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     const f32   = e.inputBuffer.getChannelData(0);
+
+    // RMS level → VU meter
+    let sum = 0;
+    for (let i = 0; i < f32.length; i++) sum += f32[i] * f32[i];
+    const rms   = Math.sqrt(sum / f32.length);
+    const level = Math.min(100, rms * 600);   // scale: typical speech ≈ 0.02–0.15 RMS
+    vuBar.style.width = level + "%";
+
     const down  = downsample(f32, audioCtx.sampleRate);
     const int16 = toInt16(down);
     ws.send(int16.buffer);
@@ -145,6 +155,7 @@ function openWs() {
   };
 
   ws.onmessage = ({ data }) => {
+    console.debug("[WS] raw message received:", data);
     let payload;
     try { payload = JSON.parse(data); } catch { return; }
 
@@ -190,10 +201,13 @@ function setRecording(on) {
     btnStart.innerHTML = "<span>⏹</span> Parar";
     btnStart.classList.add("danger");
     setStatus("recording", "Grabando");
+    vuWrap.hidden = false;
   } else {
     btnStart.innerHTML = "<span>▶</span> Iniciar";
     btnStart.classList.remove("danger");
     hideLive();
+    vuWrap.hidden = true;
+    vuBar.style.width = "0%";
   }
 }
 

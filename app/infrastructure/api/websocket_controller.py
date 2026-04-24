@@ -103,6 +103,7 @@ def build_websocket_router(
             while True:
                 # Block until the client sends the next audio chunk
                 audio_chunk: bytes = await websocket.receive_bytes()
+                logger.debug("Audio chunk received from browser: %d bytes", len(audio_chunk))
                 # Forward raw bytes to Deepgram without any transformation
                 await stt_adapter.send_audio(audio_chunk)
 
